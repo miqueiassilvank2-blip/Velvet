@@ -1,0 +1,42 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'org.velvet.oex'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'org.velvet.oex'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '8.1.1'
+    }
+
+    signingConfigs {
+        release {
+            storeFile file(System.getenv('VELVET_STORE_FILE') ?: 'missing-release-key.jks')
+            storePassword System.getenv('VELVET_STORE_PASSWORD')
+            keyAlias System.getenv('VELVET_KEY_ALIAS')
+            keyPassword System.getenv('VELVET_KEY_PASSWORD')
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    packaging { jniLibs { useLegacyPackaging = true } }
+}
+
+dependencies {
+    implementation project(':chessEngineSupportLibrary')
+}

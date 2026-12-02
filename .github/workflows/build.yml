@@ -1,0 +1,117 @@
+name: Build Velvet OEX APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out wrapper project
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+
+      - name: Install Android NDK and API 35 platform
+        run: sdkmanager "platforms;android-35" "ndk;27.2.12479018" "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Download and configure OEX support library
+        run: |
+          git clone --depth 1 https://github.com/gkalab/chessenginesupport-androidlib.git /tmp/chessenginesupport-androidlib
+          cp -R /tmp/chessenginesupport-androidlib/ChessEngineSupportLibrary/chessEngineSupportLibrary ./chessEngineSupportLibrary
+          echo '--- OEX library build.gradle before ---'
+          cat chessEngineSupportLibrary/build.gradle
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path('chessEngineSupportLibrary/build.gradle')
+          s = p.read_text()
+          s, sdk_count = re.subn(r'(?m)^\s*compileSdkVersion\s+\d+\s*$', '    compileSdkVersion 35', s)
+          if sdk_count != 1:
+              raise SystemExit(f'Expected one compileSdkVersion in OEX library, found {sdk_count}')
+          s, tools_count = re.subn(r'(?m)^\s*buildToolsVersion\s+[\'\"]28\.0\.3[\'\"]\s*\n?', '', s)
+          if tools_count != 1:
+              raise SystemExit(f'Expected one buildToolsVersion 28.0.3 in OEX library, found {tools_count}')
+          if 'compileOptions' not in s:
+              s = s.replace('android {', 'android {\n    compileOptions {\n        sourceCompatibility JavaVersion.VERSION_17\n        targetCompatibility JavaVersion.VERSION_17\n    }', 1)
+          p.write_text(s)
+          PY
+          echo '--- OEX library build.gradle after ---'
+          cat chessEngineSupportLibrary/build.gradle
+
+      - name: Build Velvet for Android arm64
+        env:
+          ANDROID_NDK_VERSION: 27.2.12479018
+        run: |
+          git clone --depth 1 --branch v8.1.1 https://github.com/mhonert/velvet-chess.git /tmp/velvet-chess
+          NDK="$ANDROID_SDK_ROOT/ndk/$ANDROID_NDK_VERSION"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android24-clang"
+          export ANDROID_NDK_HOME="$NDK"
+          cd /tmp/velvet-chess
+          cargo build --release --target aarch64-linux-android --no-default-features --bin velvet
+          BIN=target/aarch64-linux-android/release/velvet
+          echo '--- Dynamic dependencies ---'
+          readelf -d "$BIN"
+          NEEDED="$(readelf -d "$BIN" | sed -n 's/.*Shared library: \[\(.*\)\].*/\1/p' | sort -u)"
+          BAD="$(printf '%s\n' "$NEEDED" | sed '/^$/d' | grep -Ev '^(libc\.so|libm\.so|libdl\.so)$' || true)"
+          if [ -n "$BAD" ]; then
+            echo "ERROR: unexpected dynamic dependencies in Velvet Android binary: $BAD" >&2
+            echo 'Allowed dependencies: libc.so, libm.so, libdl.so' >&2
+            exit 1
+          fi
+          mkdir -p "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a"
+          install -m 0755 "$BIN" "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libvelvet.so"
+
+      - name: Prepare APK signing key
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_KEYSTORE_PASSWORD" ] && [ -n "$RELEASE_KEY_ALIAS" ] && [ -n "$RELEASE_KEY_PASSWORD" ]; then
+            echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+            echo "VELVET_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "VELVET_STORE_PASSWORD=$RELEASE_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "VELVET_KEY_ALIAS=$RELEASE_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "VELVET_KEY_PASSWORD=$RELEASE_KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v -keystore "$RUNNER_TEMP/velvet-debug.jks" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            echo "VELVET_STORE_FILE=$RUNNER_TEMP/velvet-debug.jks" >> "$GITHUB_ENV"
+            echo 'VELVET_STORE_PASSWORD=android' >> "$GITHUB_ENV"
+            echo 'VELVET_KEY_ALIAS=androiddebugkey' >> "$GITHUB_ENV"
+            echo 'VELVET_KEY_PASSWORD=android' >> "$GITHUB_ENV"
+          fi
+
+      - name: Build signed release APK
+        run: gradle --no-daemon :app:assembleRelease
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Velvet-OEX-8.1.1
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error

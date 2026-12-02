@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application
+        android:allowBackup="false"
+        android:extractNativeLibs="true"
+        android:label="Velvet 8.1.1"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar">
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter><action android:name="intent.chess.provider.ENGINE" /></intent-filter>
+            <meta-data
+                android:name="chess.provider.engine.authority"
+                android:value="org.velvet.oex.VelvetEngineProvider" />
+        </activity>
+        <provider
+            android:name=".VelvetEngineProvider"
+            android:authorities="org.velvet.oex.VelvetEngineProvider"
+            android:exported="true" />
+    </application>
+</manifest>

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<enginelist>
+    <engine name="Velvet 8.1.1" filename="libvelvet.so" target="arm64-v8a" />
+</enginelist>
