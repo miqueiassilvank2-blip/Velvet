@@ -69,9 +69,21 @@ jobs:
           NDK="$ANDROID_SDK_ROOT/ndk/$ANDROID_NDK_VERSION"
           TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android24-clang"
+          export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android24-clang"
+          export CFLAGS=""
+          export CFLAGS_aarch64_linux_android="-march=armv8-a"
+          export RUSTFLAGS="-C target-cpu=generic"
           export ANDROID_NDK_HOME="$NDK"
           cd /tmp/velvet-chess
-          cargo build --release --target aarch64-linux-android --no-default-features --bin velvet
+          echo '--- Android build environment ---'
+          echo "CFLAGS=${CFLAGS}"
+          echo "CFLAGS_aarch64_linux_android=${CFLAGS_aarch64_linux_android}"
+          echo "RUSTFLAGS=${RUSTFLAGS}"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=${CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER}"
+          echo "CC_aarch64_linux_android=${CC_aarch64_linux_android}"
+          echo '--- .cargo/config.toml ---'
+          if [ -f .cargo/config.toml ]; then cat .cargo/config.toml; else echo '(not present)'; fi
+          cargo build --release --manifest-path engine/Cargo.toml --target aarch64-linux-android --no-default-features --bin velvet
           BIN=target/aarch64-linux-android/release/velvet
           echo '--- Dynamic dependencies ---'
           readelf -d "$BIN"
