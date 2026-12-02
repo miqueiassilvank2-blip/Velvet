@@ -49,18 +49,40 @@ jobs:
           import re
           p = Path('chessEngineSupportLibrary/build.gradle')
           s = p.read_text()
+          def android_block(source):
+              match = re.search(r'(?m)^\s*android\s*\{', source)
+              if not match:
+                  raise SystemExit('Could not find android { } block in OEX library')
+              opening = source.find('{', match.start())
+              depth = 0
+              for pos in range(opening, len(source)):
+                  if source[pos] == '{':
+                      depth += 1
+                  elif source[pos] == '}':
+                      depth -= 1
+                      if depth == 0:
+                          return source[match.start():pos + 1]
+              raise SystemExit('Unclosed android { } block in OEX library')
+          print(android_block(s))
           s, sdk_count = re.subn(r'(?m)^\s*compileSdkVersion\s+\d+\s*$', '    compileSdkVersion 35', s)
           if sdk_count != 1:
               raise SystemExit(f'Expected one compileSdkVersion in OEX library, found {sdk_count}')
           s, tools_count = re.subn(r'(?m)^\s*buildToolsVersion\s+[\'\"]28\.0\.3[\'\"]\s*\n?', '', s)
           if tools_count != 1:
               raise SystemExit(f'Expected one buildToolsVersion 28.0.3 in OEX library, found {tools_count}')
+          block = android_block(s)
+          if not re.search(r'''(?m)^\s*namespace\s+[\'"]com\.kalab\.chess\.enginesupport[\'"]\s*$''', block):
+              if re.search(r'(?m)^\s*namespace\s+', block):
+                  raise SystemExit('OEX library already has an unexpected namespace')
+              s = re.sub(r'(\bandroid\s*\{)', r"\1\n    namespace 'com.kalab.chess.enginesupport'", s, count=1)
           if 'compileOptions' not in s:
               s = s.replace('android {', 'android {\n    compileOptions {\n        sourceCompatibility JavaVersion.VERSION_17\n        targetCompatibility JavaVersion.VERSION_17\n    }', 1)
           p.write_text(s)
+          print('--- OEX library android block after ---')
+          print(android_block(s))
           PY
           echo '--- OEX library build.gradle after ---'
-          cat chessEngineSupportLibrary/build.gradle
+          grep -E "^[[:space:]]*namespace[[:space:]]+['\"]com\.kalab\.chess\.enginesupport['\"][[:space:]]*$" chessEngineSupportLibrary/build.gradle
 
       - name: Build Velvet for Android arm64
         env:
